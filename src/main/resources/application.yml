@@ -7,3 +7,12 @@ app:
     api:
       base-url: https://open.bigmodel.cn/api/paas/v4
       model: embedding-3
+  vector-store:
+    provider: pgvector   # pgvector=PostgreSQL持久化 | memory=内存（开发用，重启即失）
+    pgvector:
+      host: localhost
+      port: 5433
+      database: comprag
+      user: comprag
+      password: comprag123
+      table: compliance_segments

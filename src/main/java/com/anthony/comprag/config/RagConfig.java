@@ -8,6 +8,7 @@ import dev.langchain4j.model.openai.OpenAiChatModel;
 import dev.langchain4j.model.openai.OpenAiEmbeddingModel;
 import dev.langchain4j.store.embedding.EmbeddingStore;
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
+import dev.langchain4j.store.embedding.pgvector.PgVectorEmbeddingStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,7 +24,11 @@ public class RagConfig {
 
     private static final String PROVIDER_LOCAL = "local";
     private static final String PROVIDER_API = "api";
+    private static final String PROVIDER_MEMORY = "memory";
+    private static final String PROVIDER_PGVECTOR = "pgvector";
     private static final String ZHIPU_API_KEY_ENV = "ZHIPU_API_KEY";
+    /** BGE-small-zh-v15 的向量维度（换嵌入模型必须同步改，且旧表向量作废需清库重建） */
+    private static final int EMBEDDING_DIMENSION = 512;
 
     private static final String CHAT_BASE_URL = "https://api.deepseek.com";
     private static final String CHAT_MODEL_NAME = "deepseek-chat";
@@ -55,8 +60,30 @@ public class RagConfig {
     }
 
     @Bean
-    public EmbeddingStore<TextSegment> embeddingStore() {
-        return new InMemoryEmbeddingStore<>();
+    public EmbeddingStore<TextSegment> embeddingStore(
+            @Value("${app.vector-store.provider}") String provider,
+            @Value("${app.vector-store.pgvector.host}") String host,
+            @Value("${app.vector-store.pgvector.port}") int port,
+            @Value("${app.vector-store.pgvector.database}") String database,
+            @Value("${app.vector-store.pgvector.user}") String user,
+            @Value("${app.vector-store.pgvector.password}") String password,
+            @Value("${app.vector-store.pgvector.table}") String table) {
+        if (PROVIDER_MEMORY.equals(provider)) {
+            return new InMemoryEmbeddingStore<>();
+        }
+        if (PROVIDER_PGVECTOR.equals(provider)) {
+            // BGE-small-zh 输出 512 维；表不存在时 PgVectorEmbeddingStore 自动建表
+            return PgVectorEmbeddingStore.builder()
+                    .host(host)
+                    .port(port)
+                    .database(database)
+                    .user(user)
+                    .password(password)
+                    .table(table)
+                    .dimension(EMBEDDING_DIMENSION)
+                    .build();
+        }
+        throw new IllegalStateException("未知的向量库提供方: " + provider + "（可选: memory / pgvector）");
     }
 
     @Bean

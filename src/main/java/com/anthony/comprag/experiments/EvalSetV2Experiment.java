@@ -118,6 +118,12 @@ public class EvalSetV2Experiment {
         int segmentHits = 0;
         for (Probe probe : POSITIVE_PROBES) {
             List<EmbeddingMatch<TextSegment>> matches = search(store, model, probe.question(), TOP_K);
+            if (matches.isEmpty()) {
+                // 改述探针跌破闸门 = 检索层拒答（漏召回），是数据不是异常
+                System.out.printf("  ✗✗ %s → 全部候选低于闸门 %.2f（漏召回）%n",
+                        probe.question(), MIN_SCORE_GATE);
+                continue;
+            }
             EmbeddingMatch<TextSegment> top1 = matches.get(0);
             boolean fileHit = sourceFile(top1).startsWith(probe.expectedFilePrefix());
             boolean segmentHit = fileHit && containsAny(top1.embedded().text(), probe.expectedKeywords());

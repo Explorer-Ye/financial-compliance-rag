@@ -59,6 +59,12 @@
             <artifactId>langchain4j-embeddings-bge-small-zh-v15</artifactId>
             <version>${langchain4j-embeddings.version}</version>
         </dependency>
+        <!-- pgvector 持久化向量库（不在 BOM 内，显式指定版本） -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-pgvector</artifactId>
+            <version>${langchain4j-embeddings.version}</version>
+        </dependency>
     </dependencies>
 
     <build>

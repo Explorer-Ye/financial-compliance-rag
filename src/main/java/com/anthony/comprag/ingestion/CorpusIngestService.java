@@ -1,5 +1,6 @@
 package com.anthony.comprag.ingestion;
 
+import com.anthony.comprag.retrieval.Bm25Index;
 import dev.langchain4j.data.document.Document;
 import dev.langchain4j.data.document.Metadata;
 import dev.langchain4j.data.document.splitter.DocumentSplitters;
@@ -18,8 +19,8 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * 语料入库管道：扫描 corpus 目录 → 逐文件解析 → 切片 → 向量化 → 入库。
- * 切片参数集中为常量，第 5 周做切片策略对比实验时只动这里。
+ * 语料入库管道：扫描 corpus 目录 → 逐文件解析 → 切片 → 双写（向量库 + BM25 索引）。
+ * 切片参数集中为常量，实验依据见 HybridRetrievalExperiment / EvalSetV2Experiment。
  */
 @Service
 public class CorpusIngestService {
@@ -31,35 +32,42 @@ public class CorpusIngestService {
 
     private final EmbeddingModel embeddingModel;
     private final EmbeddingStore<TextSegment> embeddingStore;
+    private final Bm25Index bm25Index;
     private final Path corpusDir;
 
     public CorpusIngestService(EmbeddingModel embeddingModel,
                                EmbeddingStore<TextSegment> embeddingStore,
+                               Bm25Index bm25Index,
                                @Value("${corpus.dir}") String corpusDir) {
         this.embeddingModel = embeddingModel;
         this.embeddingStore = embeddingStore;
+        this.bm25Index = bm25Index;
         this.corpusDir = Path.of(corpusDir);
     }
 
     public void ingestCorpus() {
         List<Path> files = listCorpusFiles();
         System.out.println(">>> 语料目录: " + corpusDir.toAbsolutePath() + "，共 " + files.size() + " 个文件");
-        int totalSegments = 0;
+        List<TextSegment> allSegments = new ArrayList<>();
         for (Path file : files) {
-            int segments = ingestOneFile(file);
-            totalSegments += segments;
+            int segments = ingestOneFile(file, allSegments);
             System.out.println("    - " + file.getFileName() + " → " + segments + " 个切片");
         }
-        System.out.println(">>> 入库完成，共 " + totalSegments + " 个切片");
+        // 双写前清库：保证"重启即重建"语义（内存库天然如此，PG 侧显式清，防止重复插入翻倍）
+        embeddingStore.removeAll();
+        List<Embedding> embeddings = embeddingModel.embedAll(allSegments).content();
+        embeddingStore.addAll(embeddings, allSegments);
+        bm25Index.addAll(allSegments);
+        bm25Index.build();
+        System.out.println(">>> 入库完成，共 " + allSegments.size() + " 个切片（向量库 + BM25 双索引）");
     }
 
-    private int ingestOneFile(Path file) {
+    private int ingestOneFile(Path file, List<TextSegment> sink) {
         Document document = parse(file);
         List<TextSegment> segments = DocumentSplitters
                 .recursive(SEGMENT_MAX_CHARS, SEGMENT_OVERLAP_CHARS)
                 .split(document);
-        List<Embedding> embeddings = embeddingModel.embedAll(segments).content();
-        embeddingStore.addAll(embeddings, segments);
+        sink.addAll(segments);
         return segments.size();
     }
 
